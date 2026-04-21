@@ -1,107 +1,102 @@
-local Chams = {
-    Enabled = false,
-    FillTrans = 0.5,
-    OutlineTrans = 0,
+getgenv().chams = {
+    enabled = true,
+    fillTransparency = 0.5,
+    outlineTransparency = 0
 }
 
---Services
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-
 local LocalPlayer = Players.LocalPlayer
+local activeHighlights = {}
 
---Remove existing highlight
-local function removeHighlight(char)
-    local h = char:FindFirstChild("TeamESP")
-    if h then
-        h:Destroy()
+local function getTeamColor(player)
+    if player.Team and player.Team.TeamColor then
+        return player.Team.TeamColor.Color
+    end
+    return Color3.fromRGB(150, 150, 150) -- gray fallback
+end
+
+local function createHighlight(character, player)
+    local highlight = Instance.new("Highlight")
+    highlight.Adornee = character
+    highlight.FillTransparency = getgenv().chams.fillTransparency
+    highlight.FillColor = getTeamColor(player)
+    highlight.OutlineColor = getTeamColor(player)
+    highlight.OutlineTransparency = getgenv().chams.outlineTransparency
+    highlight.Parent = character
+    return highlight
+end
+
+local function removeHighlight(character)
+    local highlight = character:FindFirstChildOfClass("Highlight")
+    if highlight then
+        highlight:Destroy()
     end
 end
 
---Create highlight
-local function createHighlight(char, outlineColor)
-    removeHighlight(char)
+local function applyHighlight(player)
+    if player == LocalPlayer then return end
 
-    local h = Instance.new("Highlight")
-    h.Name = "TeamESP"
-    h.Adornee = char
-
-    -- Fill stays neutral
-    h.FillColor = Color3.fromRGB(0, 0, 0)
-
-    -- Outline uses team color
-    h.OutlineColor = outlineColor
-
-    h.FillTransparency = Chams.FillTrans
-    h.OutlineTransparency = Chams.OutlineTrans
-    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    h.Enabled = true
-    h.Parent = char
+    local character = player.Character
+    if character then
+        removeHighlight(character)
+        local highlight = createHighlight(character, player)
+        activeHighlights[player] = highlight
+    end
 end
 
---// Update loop
-RunService.RenderStepped:Connect(function()
+local function removeAllHighlights()
+    for player, _ in pairs(activeHighlights) do
+        if player.Character then
+            removeHighlight(player.Character)
+        end
+    end
+    activeHighlights = {}
+end
+
+local function monitorPlayers()
     for _, player in ipairs(Players:GetPlayers()) do
-        local char = player.Character
-        if not char then continue end
-
-        -- No chams on local player
-        if player == LocalPlayer then
-            removeHighlight(char)
-            continue
-        end
-
-        local highlight = char:FindFirstChild("TeamESP")
-
-        if not Chams.Enabled then
-            if highlight then
-                highlight.Enabled = false
-            end
-            continue
-        end
-
-        -- Get team color dynamically
-        if not player.Team or not player.Team.TeamColor then
-            if highlight then
-                highlight.Enabled = false
-            end
-            continue
-        end
-
-        local teamColor = player.Team.TeamColor.Color
-
-        if not highlight then
-            createHighlight(char, teamColor)
+        if getgenv().chams.enabled then
+            applyHighlight(player)
         else
-            -- Update outline color & transparency
-            highlight.OutlineColor = teamColor
-            highlight.FillColor = Color3.fromRGB(0, 0, 0)
-            highlight.FillTransparency = Chams.FillTrans
-            highlight.OutlineTransparency = Chams.OutlineTrans
-            highlight.Enabled = true
+            if player.Character then
+                removeHighlight(player.Character)
+            end
+        end
+    end
+end
+
+local function onPlayerAdded(player)
+    player.CharacterAdded:Connect(function()
+        if getgenv().chams.enabled then
+            applyHighlight(player)
+        end
+    end)
+
+    if player.Character and getgenv().chams.enabled then
+        applyHighlight(player)
+    end
+end
+
+local function onPlayerRemoving(player)
+    if player.Character then
+        removeHighlight(player.Character)
+    end
+    activeHighlights[player] = nil
+end
+
+task.spawn(function()
+    while task.wait(0.1) do
+        if getgenv().chams.enabled then
+            monitorPlayers()
+        else
+            removeAllHighlights()
         end
     end
 end)
 
---// Handle respawns
-local function setupPlayer(player)
-    player.CharacterAdded:Connect(function(char)
-        task.wait(0.5)
-
-        if player == LocalPlayer then
-            removeHighlight(char)
-            return
-        end
-
-        if Chams.Enabled and player.Team and player.Team.TeamColor then
-            createHighlight(char, player.Team.TeamColor.Color)
-        end
-    end)
+for _, player in ipairs(Players:GetPlayers()) do
+    onPlayerAdded(player)
 end
 
---// Init
-for _, p in ipairs(Players:GetPlayers()) do
-    setupPlayer(p)
-end
-
-Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
